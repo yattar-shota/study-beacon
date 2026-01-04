@@ -1,34 +1,64 @@
-// --- script.js (WebSocket Version) ---
+/**
+ * @fileoverview Frontend logic for Study Beacon.
+ * Handles WebSocket connection, stopwatch timing, and DOM updates.
+ * @author Yattar
+ */
 
-// 1. Grab HTML Elements
+// --- DOM Elements ---
 const btn = document.getElementById('beaconBtn');
 const text = document.getElementById('statusText');
 const stopwatchDisplay = document.getElementById('stopwatch');
 
+/**
+ * Tracks the current study state of the user.
+ * @type {boolean}
+ */
 let isStudying = false;
+
+/**
+ * Reference to the setInterval timer for the stopwatch.
+ * @type {number|null}
+ */
 let stopwatchTimer = null;
+
+/**
+ * Timestamp when the current study session started.
+ * @type {number}
+ */
 let startTime = 0;
 
-// 2. CONNECT TO WEBSOCKET
-// We connect to the same URL, but with 'ws://' instead of 'http://'
+// --- WebSocket Setup ---
+
+/**
+ * The WebSocket protocol (wss: for production/HTTPS, ws: for local/HTTP).
+ * @type {string}
+ */
 const socketProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
 const socketUrl = `${socketProtocol}//${window.location.host}`;
+
+/**
+ * The WebSocket connection to the server.
+ * @type {WebSocket}
+ */
 const socket = new WebSocket(socketUrl);
 
-// 3. LISTEN FOR UPDATES (The "Phone Call")
-// The server will send us data whenever the count changes
+/**
+ * Handles incoming messages from the server.
+ * Updates the UI based on the active user count.
+ * @param {MessageEvent} event - The WebSocket message event.
+ */
 socket.onmessage = (event) => {
     const data = JSON.parse(event.data);
     const count = data.activeCount;
 
-    // Logic: If I am studying, subtract myself to show "others"
-    // If I am NOT studying, show the total count of people working
+    // Calculate how many 'others' are studying
+    // If I am studying, I subtract myself (1) from the total count.
     let displayCount = count;
     if (isStudying) {
         displayCount = Math.max(0, count - 1);
     }
 
-    // Update the Text
+    // Update the Status Text
     if (isStudying) {
         if (displayCount === 0) {
             text.innerHTML = "You are the first light here.";
@@ -36,7 +66,6 @@ socket.onmessage = (event) => {
             text.innerHTML = `<span class="count">${displayCount}</span> others are focusing with you.`;
         }
     } else {
-        // When OFF, show how many are working right now
         if (count > 0) {
             text.innerHTML = `<span class="count">${count}</span> people are studying right now. Join them.`;
         } else {
@@ -45,45 +74,53 @@ socket.onmessage = (event) => {
     }
 };
 
-// 4. STOPWATCH LOGIC (Same as before)
+/**
+ * Updates the stopwatch display (HH:MM:SS).
+ * Calculated by subtracting the start time from the current time.
+ */
 function updateStopwatch() {
     const now = Date.now();
     const diff = now - startTime;
+
     const hours = Math.floor(diff / (1000 * 60 * 60));
     const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
     const seconds = Math.floor((diff % (1000 * 60)) / 1000);
     
+    // Format numbers to always have 2 digits (e.g., "05" instead of "5")
     stopwatchDisplay.innerText = 
         `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
 }
 
-// 5. BUTTON CLICK HANDLER
+// --- Event Listeners ---
+
+/**
+ * Toggles the study state when the button is clicked.
+ * Sends 'START' or 'STOP' signals to the server.
+ */
 btn.addEventListener('click', () => {
     isStudying = !isStudying;
 
     if (isStudying) {
-        // --- TURN ON ---
+        // --- State: FOCUS ---
         btn.classList.add('active');
         btn.innerText = "FOCUS";
         stopwatchDisplay.classList.add('active');
         
-        // TELL SERVER: "I am starting!"
         if (socket.readyState === WebSocket.OPEN) {
             socket.send('START');
         }
 
         startTime = Date.now();
-        updateStopwatch();
+        updateStopwatch(); // Update immediately to avoid 1-second delay
         stopwatchTimer = setInterval(updateStopwatch, 1000);
 
     } else {
-        // --- TURN OFF ---
+        // --- State: REST ---
         btn.classList.remove('active');
         btn.innerText = "OFF";
         stopwatchDisplay.classList.remove('active');
         text.innerText = "Rest well.";
 
-        // TELL SERVER: "I am stopping!"
         if (socket.readyState === WebSocket.OPEN) {
             socket.send('STOP');
         }

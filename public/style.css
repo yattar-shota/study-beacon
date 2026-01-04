@@ -1,5 +1,5 @@
 body {
-  background-color: black;
+  background-color: #000000;
   color: #ffffff;
   font-family: sans-serif;
   display: flex;
@@ -48,11 +48,11 @@ body {
     font-family: 'Courier New', monospace;
     font-size: 2rem;
     margin-top: 20px;
-    opacity: 0; /* Hidden by default */
+    opacity: 0;
     transition: opacity 0.3s ease;
-    color: #5fa7ff; /* Light blue */
+    color: #5fa7ff;
 }
 
 .stopwatch.active {
-    opacity: 1; /* Visible when studying */
+    opacity: 1;
 }

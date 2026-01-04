@@ -1,67 +1,99 @@
+/**
+ * @fileoverview Backend server for Study Beacon.
+ * Uses Hono for HTTP handling and 'ws' for WebSocket real-time communication.
+ * @author Shota
+ */
+
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { serveStatic } from '@hono/node-server/serve-static'
-import { WebSocketServer } from 'ws'
+import { WebSocketServer, WebSocket } from 'ws'
 
 const app = new Hono()
 
-// 1. Serve the Website (Public folder)
+/**
+ * Serve static frontend files from the 'public' directory.
+ */
 app.use('/*', serveStatic({ root: './public' }))
 
-// 2. Start the HTTP Server
-const port = 3000
-console.log(`Study Beacon Server running on http://localhost:${port}`)
+/**
+ * The port number for the server.
+ * Uses the environment variable PORT if available (required for Render/Heroku),
+ * otherwise defaults to 3000 for local development.
+ * @type {number|string}
+ */
+const port = process.env.PORT || 3000
 
-// We capture the "server" instance so we can attach WebSockets to it
+console.log(`Study Beacon Server running on port ${port}`)
+
+/**
+ * The HTTP server instance.
+ * @type {import('http').Server}
+ */
 const server = serve({
   fetch: app.fetch,
-  port
+  port: Number(port)
 })
 
-// 3. ATTACH WEBSOCKETS
-// We build the WebSocket server on top of the HTTP server
+/**
+ * The WebSocket Server instance attached to the HTTP server.
+ * @type {WebSocketServer}
+ */
 const wss = new WebSocketServer({ server })
 
-// This Set stores only the sockets of people currently "FOCUSED"
+/**
+ * A Set containing the WebSocket connections of users who are currently "Studying".
+ * We use a Set for O(1) lookups and automatic uniqueness.
+ * @type {Set<WebSocket>}
+ */
 const studyingClients = new Set();
 
-// 4. THE REAL-TIME LOGIC
-wss.on('connection', (ws) => {
-  console.log('New client connected!');
-
-  // A. Listen for messages from the browser
-  ws.on('message', (message) => {
-    // We expect a simple text: "START" or "STOP"
-    const command = message.toString();
-
-    if (command === 'START') {
-      studyingClients.add(ws); // Add this specific connection to the list
-      broadcastUpdate();       // Tell everyone the new count
-    } 
-    else if (command === 'STOP') {
-      studyingClients.delete(ws); // Remove them
-      broadcastUpdate();
-    }
-  });
-
-  // B. Handle Disconnects (The "Ghost" Fix)
-  // If the user closes the tab, this triggers INSTANTLY.
-  ws.on('close', () => {
-    console.log('Client disconnected');
-    studyingClients.delete(ws); // Auto-remove them
-    broadcastUpdate();          // Tell everyone immediately
-  });
-});
-
-// 5. THE BROADCAST FUNCTION
-// This shouts the new count to every connected user
+/**
+ * Broadcasts the current count of active students to all connected clients.
+ * This ensures every user's screen is updated in real-time.
+ * @returns {void}
+ */
 function broadcastUpdate() {
   const count = studyingClients.size;
   
-  // We need to tell EVERYONE, not just the people studying
   wss.clients.forEach((client) => {
-    if (client.readyState === 1) { // 1 means "Open"
+    // Only send to clients with an OPEN connection
+    if (client.readyState === 1) { 
       client.send(JSON.stringify({ activeCount: count }));
     }
   });
 }
+
+// --- WebSocket Event Handlers ---
+
+wss.on('connection', (ws) => {
+  console.log('New client connected');
+
+  /**
+   * Handles incoming messages from clients.
+   * @param {Buffer|string} message - The message received (expecting 'START' or 'STOP').
+   */
+  ws.on('message', (message) => {
+    const command = message.toString();
+
+    if (command === 'START') {
+      studyingClients.add(ws);
+      broadcastUpdate();
+    } 
+    else if (command === 'STOP') {
+      studyingClients.delete(ws);
+      broadcastUpdate();
+    }
+  });
+
+  /**
+   * Handles client disconnection.
+   * Automatically removes the user from the active list to prevent "ghost" counts.
+   */
+  ws.on('close', () => {
+    if (studyingClients.has(ws)) {
+      studyingClients.delete(ws);
+      broadcastUpdate();
+    }
+  });
+});
